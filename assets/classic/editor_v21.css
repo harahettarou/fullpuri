@@ -7,3 +7,9 @@
 
 .kc-correction header{position:relative;overflow:visible}.kc-correction-extra{display:inline-block;float:right;font-size:12px}.kc-correction-extra>summary{cursor:pointer;padding:3px 7px;color:#126e65}.kc-correction-extra>.kc-correction-row{position:absolute;right:0;top:22px;z-index:50;max-width:calc(100vw - 16px);width:430px;max-height:55dvh;overflow:auto;padding:10px;background:white;border:1px solid #ddd7cd;border-radius:10px;box-shadow:0 5px 25px #0003}.kc-correction-extra[open]>summary{background:#eee9df;border-radius:5px}
 .kc-correction-viewport[data-tool=pan],.kc-correction-viewport[data-tool=pan] canvas{cursor:grab}.kc-correction-viewport[data-tool=pan]:active,.kc-correction-viewport[data-tool=pan]:active canvas{cursor:grabbing}.kc-correction-viewport{overflow-anchor:none;user-select:none;-webkit-user-select:none}
+
+.kc-correction header>.kc-correction-modes,.kc-correction header>.kc-correction-actions{display:grid;gap:5px;margin-top:5px;max-width:620px}
+.kc-correction header>.kc-correction-modes{grid-template-columns:repeat(4,minmax(0,1fr))}
+.kc-correction header>.kc-correction-actions{grid-template-columns:repeat(5,minmax(0,1fr))}
+.kc-editor.kc-correction header>.kc-correction-modes>button,.kc-editor.kc-correction header>.kc-correction-actions>button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:420px){.kc-editor.kc-correction header>.kc-correction-modes>button,.kc-editor.kc-correction header>.kc-correction-actions>button{font-size:11px;padding-inline:2px}}

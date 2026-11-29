@@ -1,4 +1,4 @@
-import {materialCorrectionEditor} from './correction_editor_v19.js?v=marker-toggles';
+import {materialCorrectionEditor} from './correction_editor_v19.js?v=2.2.8';
 import {paintCorrections} from './correction_render_v20.js';
 import {initSequence,startReview} from '../review/sequence_v18.js?v=shared-row';
 import * as R from '../review/core_v12.js';

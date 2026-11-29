@@ -1,6 +1,6 @@
 import {canonicalPageIndex} from './catalog_from_html_v20.js';
 import {drawNumberText} from './number_layout_v25.js';
-import {openCorrection} from './correction_v25.js?v=marker-toggles';
+import {openCorrection} from './correction_v25.js?v=2.2.8';
 import {classicTargets} from './targets_v20.js';
 import * as R from '../review/core_v12.js';
 import {emptyData,applyNative,revision,pixels,nativeItems} from './model_v19.js';
@@ -8,7 +8,7 @@ import {markerColors,markerChannel,markerLabel,textAt} from '../materials/editor
 const make=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n};
 export async function initClassicEditor(){
  const A=window.KopuriReviewAdapter,stage=document.getElementById('stage');if(!A?.pages||!stage)return;
- const link=make('link');link.rel='stylesheet';link.href=new URL('./editor_v21.css?v=marker-toggles',import.meta.url);document.head.append(link);
+ const link=make('link');link.rel='stylesheet';link.href=new URL('./editor_v21.css?v=2.2.8',import.meta.url);document.head.append(link);
  const source=new Map(A.pages().map(p=>[p.key,structuredClone(p)])),canvas=make('canvas');canvas.className='kc-canvas';stage.append(canvas);
  const launch=make('button','古プリを編集');launch.className='kc-edit-button';launch.hidden=true;const pageLine=make('div');pageLine.className='kc-page-line';const pageInfo=document.getElementById('pageInfo');pageInfo.before(pageLine);pageLine.append(pageInfo,launch);
  const tools=make('div');tools.className='kc-tools';tools.hidden=true;const status=make('output');status.setAttribute('role','status');
