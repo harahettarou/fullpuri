@@ -1,4 +1,4 @@
-import {openCorrection} from '../classic/correction_v25.js?v=material-classic-v19';
+import {openCorrection} from '../classic/correction_v25.js?v=yellow';
 import {editorDocument,applyEditorDocument,pageKey} from './correction_model_v19.js';
 export function materialCorrectionEditor(B){
  const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('../classic/editor_v21.css',import.meta.url);document.head.append(css);

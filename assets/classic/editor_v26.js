@@ -1,10 +1,10 @@
 import {canonicalPageIndex} from './catalog_from_html_v20.js';
 import {drawNumberText} from './number_layout_v25.js';
-import {openCorrection} from './correction_v25.js';
+import {openCorrection} from './correction_v25.js?v=yellow';
 import {classicTargets} from './targets_v20.js';
 import * as R from '../review/core_v12.js';
 import {emptyData,applyNative,revision,pixels,nativeItems} from './model_v19.js';
-import {textAt} from '../materials/editor_model_v16.js';
+import {markerColors,markerLabel,textAt} from '../materials/editor_model_v16.js?v=yellow';
 const make=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n};
 export async function initClassicEditor(){
  const A=window.KopuriReviewAdapter,stage=document.getElementById('stage');if(!A?.pages||!stage)return;
@@ -73,10 +73,10 @@ export async function initClassicEditor(){
  function legacyShow(){dialog.classList.remove('kc-correction');
   if(!editing)return;dialog.replaceChildren(make('h2',page.label+' を編集'),btn('閉じる',()=>dialog.close()),make('p','原本画像は変更せず、文字・マーカーを重ねて保存します。下書き保存後、「公開する」で全員に反映します。'));
   if(composer){dialog.append(make('p','配置・更新前の文字の入力をこの端末に保持しています。'),btn('文字の入力を続ける',()=>textForm(doc.annotations.find(a=>a.id===composer.id)||null)),btn('入力をクリア',()=>{if(confirm('配置・更新前の文字を破棄しますか？')){composer=null;local();show()}}))}
-  const row=make('div');row.className='kc-row';row.append(btn('文字を追加',()=>textForm()),btn('緑マーカーを追加',()=>place('green-mask')),btn('赤文字を隠す範囲',()=>place('red-mask')),btn('原文を白く覆う',()=>place('white-cover')));dialog.append(row);
-  const list=make('div');list.className='kc-list';for(const a of doc.annotations)list.append(btn(a.kind==='text'?a.text:({'green-mask':'追加した緑マーカー','red-mask':'追加した赤の範囲','white-cover':'白く覆う範囲'}[a.kind]),()=>selectItem(a,false)));
+  const row=make('div');row.className='kc-row';row.append(btn('文字を追加',()=>textForm()),btn('緑マーカーを追加',()=>place('green-mask')),btn('黄色マーカーを追加',()=>place('green-mask',{color:markerColors.yellow})),btn('赤文字を隠す範囲',()=>place('red-mask')),btn('原文を白く覆う',()=>place('white-cover')));dialog.append(row);
+  const list=make('div');list.className='kc-list';for(const a of doc.annotations)list.append(btn(a.kind==='text'?a.text:a.kind==='green-mask'?markerLabel(a.color):({'red-mask':'追加した赤の範囲','white-cover':'白く覆う範囲'}[a.kind]),()=>selectItem(a,false)));
   dialog.append(make('h3','追加した項目'),list,make('h3','既存の緑マーカー・オレンジ文字'));
-  const ns=make('div');ns.className='kc-list';doc.native.forEach((n,i)=>ns.append(btn((n.enabled?'':'非表示：')+(n.kind==='orange'?'オレンジ：'+n.text:'緑マーカー '+(i+1)),()=>selectItem(n,true))));dialog.append(ns,make('p','既存の緑マーカーと、データとして登録されたオレンジ文字を変更できます。画像に焼き込まれた文字は「原文を白く覆う」と文字追加を使って修正します。元の赤文字を隠す設定は維持し、追加の範囲で調整できます。'));
+  const ns=make('div');ns.className='kc-list';doc.native.forEach((n,i)=>ns.append(btn((n.enabled?'':'非表示：')+(n.kind==='orange'?'オレンジ：'+n.text:markerLabel(n.color)+' '+(i+1)),()=>selectItem(n,true))));dialog.append(ns,make('p','既存の緑マーカーと、データとして登録されたオレンジ文字を変更できます。画像に焼き込まれた文字は「原文を白く覆う」と文字追加を使って修正します。元の赤文字を隠す設定は維持し、追加の範囲で調整できます。'));
   const actions=make('div');actions.className='kc-row';actions.append(btn('元に戻す',()=>{enabled();if(undo.length){redo.push(doc);doc=undo.pop();dirty=true;local();paint();show()}}),btn('やり直す',()=>{enabled();if(redo.length){undo.push(doc);doc=redo.pop();dirty=true;local();paint();show()}}),btn('下書きを保存',async()=>{await operation('save');dialog.close()}),btn('編集を書き出す',backup),btn('保存・公開履歴',history),btn('最新の下書きを読み直す',async()=>{enabled();if(!confirm('未保存の編集を破棄して最新を読みますか？必要なら先に書き出してください。'))return;const r=await api(page.key+'?edit=1');version=r.version;doc=r.draft||emptyData(source.get(page.key),[...source.values()]);published=r.published;dirty=false;pending=null;undo=[];redo=[];await local();paint();show()}),btn('公開を取り消す',async()=>{if(confirm('このページの公開編集を取り消しますか？原本・下書き・学習記録は残ります。')){await operation('unpublish');dialog.close()}}));dialog.append(actions);if(!dialog.open)dialog.showModal();
  }
  function textForm(a=null){dialog.replaceChildren(make('h2',a?'文字を変更':'文字を追加'));const text=make('textarea');const recovered=composer&&(!a||composer.id===a.id)?composer:null;text.value=recovered?.text??a?.text??'';text.maxLength=500;text.setAttribute('aria-label','追加する文字');const color=make('select');color.setAttribute('aria-label','文字の色');for(const [v,t]of Object.entries({orange:'オレンジ',red:'赤',green:'緑',black:'黒'})){const o=make('option',t);o.value=v;color.append(o)}color.value=recovered?.color??a?.color??'orange';const font=make('input');font.type='number';font.min=4;font.max=144;font.value=recovered?.font_size??a?.font_size??32;font.setAttribute('aria-label','文字の大きさ');const cover=make('input');cover.type='checkbox';cover.checked=(recovered?.cover??a?.cover)===true;for(const n of [text,color,font,cover])n.oninput=()=>{composer={id:a?.id||null,text:text.value,color:color.value,font_size:Number(font.value),cover:cover.checked};local().catch(e=>message('入力の退避に失敗：'+e.message))};const lab=make('label','文字の背後を白く覆う（OFF時も覆う）');lab.prepend(cover);dialog.append(text,color,font,lab,btn(a?'文字を更新':'配置する',()=>{const v={text:text.value.trim(),color:color.value,font_size:Number(font.value),cover:cover.checked};if(!v.text||v.font_size<4||v.font_size>144)throw Error('文字と大きさ（4〜144）を確認してください');if(a){composer=null;update(()=>Object.assign(a,v));show()}else place('text',v)}),btn('戻る',show))}

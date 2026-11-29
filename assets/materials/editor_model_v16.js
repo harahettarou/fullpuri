@@ -1,6 +1,8 @@
 // Existing v15 annotation schema is retained for server compatibility.
-export const layerOf=a=>a.kind==='green-mask'?'green-marker':a.kind==='red-mask'?'red-mask':a.color==='orange'?'orange':'other';
-export const layerLabel={orange:'オレンジ文字','green-marker':'緑マーカー','red-mask':'赤文字を隠す範囲',other:'その他の文字'};
+export const markerColors={green:'#58cf68',yellow:'#ffda45'};
+export const markerLabel=color=>color?.toLowerCase()===markerColors.yellow?'黄色マーカー':'緑マーカー';
+export const layerOf=a=>a.kind==='green-mask'?(a.color?.toLowerCase()===markerColors.yellow?'yellow-marker':'green-marker'):a.kind==='red-mask'?'red-mask':a.color==='orange'?'orange':'other';
+export const layerLabel={orange:'オレンジ文字','green-marker':'緑マーカー','yellow-marker':'黄色マーカー','red-mask':'赤文字を隠す範囲',other:'その他の文字'};
 export const annotationLabel=a=>a.kind==='text'?`${{orange:'オレンジ',red:'赤',green:'緑',black:'黒'}[a.color]}文字：${a.text}`:layerLabel[layerOf(a)];
 export function presentation(a,shown,editing=false){
  if(a.kind==='text')return {show:editing||shown[a.color]!==false,mode:'text'};
