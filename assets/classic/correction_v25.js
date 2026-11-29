@@ -4,17 +4,36 @@ const randomId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.to
 const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n};
 import {markerColors,markerChannel,markerLabel} from '../materials/editor_model_v16.js?v=marker-toggles';
 
+const spreadPreferences=new WeakMap();
+
 export function openCorrection(B){
  const {dialog,source}=B,owner=B.page();let mode=B.draft()?'number':'red',markerMode='green',tool='draw',selected=null,drag=null,zoom=1,space=false,showOn=false,view=owner.key,drawGeneration=0,image=null,redMask=null,closed=false,pending=B.draft(),pinch=null;
  dialog.classList.add('kc-correction');dialog.replaceChildren();
  const head=node('header'),title=node('strong',owner.label+'・修正モード'),status=node('output'),error=node('p');status.setAttribute('role','status');error.setAttribute('role','alert');error.className='kc-correction-error';const body=node('div');body.className='kc-correction-body';const side=node('aside'),viewport=node('div');viewport.className='kc-correction-viewport';const canvas=node('canvas');canvas.setAttribute('aria-label','修正する紙面');viewport.append(canvas);body.append(side,viewport);
+ const pageKeys=[...source.keys()];
+ let spread=spreadPreferences.get(dialog)===true,companionPage=null;
+ const companionCanvas=node('canvas'),companionLabel=node('span');
+ const companion=button('',async()=>{
+  if(!companionPage)return;
+  if(mode==='number'){
+   view=companionPage.key;selected=null;drag=null;loadImage();refresh();
+  }else{
+   await B.goto(pageKeys.indexOf(companionPage.key)-pageKeys.indexOf(owner.key));
+  }
+ });
+ companion.className='kc-companion-page';companion.hidden=true;
+ companion.append(companionLabel,companionCanvas);viewport.append(companion);
  const row=node('div');row.className='kc-correction-row';head.append(title,row,status,error);dialog.append(head,body);
- const safe=f=>async e=>{try{error.textContent='';await f(e)}catch(e){error.textContent=e.message}};
+ function safe(f){return async e=>{try{error.textContent='';await f(e)}catch(e){error.textContent=e.message}}}
  function button(label,fn){const b=node('button',label);b.type='button';b.onclick=safe(fn);return b}
  const modes=node('div');modes.className='kc-correction-modes';for(const [id,label]of [['red','赤文字'],['green','緑マーカー'],['yellow','黄色マーカー'],['number','番号対応']]){const b=button(label,()=>{mode=id==='yellow'?'green':id;if(mode==='green'){markerMode=id;color.value=markerColors[id]}tool='draw';selected=null;drag=null;if(id!=='number')view=owner.key;refresh();loadImage()});b.dataset.mode=id;modes.append(b)}
  const previewButton=button('消える部分をプレビュー',()=>{showOn=!showOn;previewButton.setAttribute('aria-pressed',String(showOn));draw()});
  let returnTool='draw';
- const drawing=button('囲んで追加',()=>{tool='draw';selected=null;drag=null;lastTap=null;extra.open=false;refresh();draw()}),selecting=button('選択・移動',()=>{tool='select';drag=null;refresh()}),panning=button('画面を移動',()=>{if(tool==='pan')tool=returnTool;else{returnTool=tool;tool='pan'}drag=null;lastTap=null;extra.open=false;refresh()});panning.className='kc-pan-button';row.append(drawing,panning);
+ const drawing=button('囲んで追加',()=>{tool='draw';selected=null;drag=null;lastTap=null;extra.open=false;refresh();draw()}),selecting=button('選択・移動',()=>{tool='select';drag=null;refresh()}),panning=button('画面を移動',()=>{if(tool==='pan')tool=returnTool;else{returnTool=tool;tool='pan'}drag=null;lastTap=null;extra.open=false;refresh()});panning.className='kc-pan-button';const spreadButton=button('',()=>{
+  spread=!spread;spreadPreferences.set(dialog,spread);loadImage();
+ });
+ spreadButton.hidden=pageKeys.length<2;
+ row.append(drawing,panning,spreadButton);
  const pageSelect=node('select');pageSelect.setAttribute('aria-label','修正画面の表示ページ');for(const p of source.values()){const o=node('option',p.label);o.value=p.key;pageSelect.append(o)}pageSelect.value=view;pageSelect.onchange=safe(()=>{if(mode!=='number'&&pageSelect.value!==owner.key)throw Error('赤文字・マーカーの修正は編集開始したページで行います。前／次からページを切り替えてください');view=pageSelect.value;selected=null;loadImage();refresh()});
  const zoomLabel=node('span'),save=button('下書きを保存',()=>B.save()),publish=button('公開する',()=>B.publish());
  const extra=node('details'),summary=node('summary','表示・操作'),extraPanel=node('div');extra.className='kc-correction-extra';extraPanel.className='kc-correction-row';extra.append(summary,extraPanel);title.after(extra);extraPanel.append(selecting,previewButton,button('画面に合わせる',fit),button('−',()=>setZoom(zoom/1.2)),zoomLabel,button('＋',()=>setZoom(zoom*1.2)),pageSelect,button('保存して前へ',()=>B.goto(-1)),button('保存して次へ',()=>B.goto(1)),button('その他の文字・履歴',()=>{dispose();dialog.classList.remove('kc-correction');B.legacy()}));extraPanel.addEventListener('click',e=>{if(e.target.closest('button'))extra.open=false});extraPanel.addEventListener('change',()=>extra.open=false);row.append(modes,save,publish,button('編集を終了',async()=>{await B.end();dispose()}));
@@ -46,12 +65,45 @@ export function openCorrection(B){
   if(mode==='number')for(const pair of pairsFor(owner.key,d,source).filter(n=>n.enabled)){if(pair.answer_page===view&&pair.answer_rect){ctx.fillStyle='#fff';ctx.fillRect(...pixels(pair.answer_rect,p))}if(view===owner.key&&on){drawNumberText(ctx,pixels(pair.body_rect,p),pair.text,pair.font_size)}}
   const border=(r,color,width=2)=>{ctx.strokeStyle=color;ctx.lineWidth=width/zoom;ctx.strokeRect(...pixels(r,p))};for(const s of items())border(rectOf(s),s.type==='keep'?'#287ad1':s.type==='green'?'#16866f':'#d23d23');if(selected){const r=rectOf(selected);border(r,'#942acb',3);for(const [x,y]of [[r[0],r[1]],[r[0]+r[2],r[1]],[r[0],r[1]+r[3]],[r[0]+r[2],r[1]+r[3]]]){ctx.fillStyle='#942acb';ctx.fillRect(x*p.width-4/zoom,y*p.height-4/zoom,8/zoom,8/zoom)}}if(pending?.body_rect&&view===owner.key)border(pending.body_rect,'#de6f3c',3);if(pending?.answer_rect&&view===pending.answer_page)border(pending.answer_rect,'#1675c4',3);if(drag?.rect)border(drag.rect,'#942acb',2);
  }
- async function loadImage(){const generation=++drawGeneration;image=null;pageSelect.value=view;const p=source.get(view);let img;try{if(B.loadImage)img=await B.loadImage(p);else{img=new Image();img.src=new URL(p.base,location.href);await img.decode()}}catch{error.textContent='原本画像を読み込めません';return}if(generation!==drawGeneration||closed)return;image=img;canvas.width=p.width;canvas.height=p.height;canvas.dataset.page=view;fit();draw()}
- function setZoom(z,anchor,fixed){const p=source.get(view),box=viewport.getBoundingClientRect(),old=canvas.getBoundingClientRect();anchor=anchor||{clientX:box.left+viewport.clientWidth/2,clientY:box.top+viewport.clientHeight/2};const x=fixed?.[0]??(anchor.clientX-old.left)/(old.width||1),y=fixed?.[1]??(anchor.clientY-old.top)/(old.height||1);zoom=Math.max(.1,Math.min(4,z));canvas.style.width=p.width*zoom+'px';canvas.style.height=p.height*zoom+'px';zoomLabel.textContent=Math.round(zoom*100)+'%';const now=canvas.getBoundingClientRect();viewport.scrollLeft+=now.left+x*now.width-anchor.clientX;viewport.scrollTop+=now.top+y*now.height-anchor.clientY;draw()}
- function fit(){const p=source.get(view);setZoom(Math.min((viewport.clientWidth-20)/p.width,(viewport.clientHeight-20)/p.height));viewport.scrollLeft=viewport.scrollTop=0}
+ function adjacentPage(){
+  const index=pageKeys.indexOf(view);
+  const paired=index%2===0?index+1:index-1;
+  return source.get(pageKeys[paired]??pageKeys[index-1]);
+ }
+ async function readPageImage(page){
+  if(B.loadImage)return B.loadImage(page);
+  const img=new Image();
+  img.src=new URL(page.base,location.href);
+  await img.decode();
+  return img;
+ }
+ async function loadImage(){
+  const generation=++drawGeneration;
+  image=null;pageSelect.value=view;
+  const p=source.get(view),next=spread?adjacentPage():null;
+  companionPage=null;companion.hidden=true;
+  viewport.classList.remove('kc-spread');
+  spreadButton.setAttribute('aria-pressed',String(spread&&pageKeys.length>1));
+  spreadButton.textContent=spread&&pageKeys.length>1?'1列表示':'2列表示';
+  const [primary,other]=await Promise.allSettled([readPageImage(p),next?readPageImage(next):null]);
+  if(generation!==drawGeneration||closed)return;
+  if(primary.status==='rejected'){error.textContent='原本画像を読み込めません';return}
+  image=primary.value;canvas.width=p.width;canvas.height=p.height;canvas.dataset.page=view;
+  if(next&&other.status==='fulfilled'){
+   companionPage=next;
+   companionCanvas.width=other.value.width;companionCanvas.height=other.value.height;
+   companionCanvas.getContext('2d').drawImage(other.value,0,0);
+   companionLabel.textContent=next.label+'を'+(mode==='number'?'表示':'編集');
+   companion.style.order=pageKeys.indexOf(next.key)<pageKeys.indexOf(view)?'-1':'1';
+   companion.hidden=false;viewport.classList.add('kc-spread');
+  }else if(next){error.textContent='隣の紙面を読み込めませんでした'}
+  fit();
+ }
+ function setZoom(z,anchor,fixed){const p=source.get(view),box=viewport.getBoundingClientRect(),old=canvas.getBoundingClientRect();anchor=anchor||{clientX:box.left+viewport.clientWidth/2,clientY:box.top+viewport.clientHeight/2};const x=fixed?.[0]??(anchor.clientX-old.left)/(old.width||1),y=fixed?.[1]??(anchor.clientY-old.top)/(old.height||1);zoom=Math.max(.1,Math.min(4,z));canvas.style.width=p.width*zoom+'px';canvas.style.height=p.height*zoom+'px';if(companionPage){companionCanvas.style.width=companionPage.width*zoom+'px';companionCanvas.style.height=companionPage.height*zoom+'px'}zoomLabel.textContent=Math.round(zoom*100)+'%';const now=canvas.getBoundingClientRect();viewport.scrollLeft+=now.left+x*now.width-anchor.clientX;viewport.scrollTop+=now.top+y*now.height-anchor.clientY;draw()}
+ function fit(){const p=source.get(view);const width=p.width+(companionPage?.width||0),height=Math.max(p.height,companionPage?.height||0);setZoom(Math.min((viewport.clientWidth-(companionPage?30:20))/width,(viewport.clientHeight-(companionPage?48:20))/height));viewport.scrollLeft=viewport.scrollTop=0}
  const point=e=>{const r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]};
  function hit(pt){return items().filter(s=>{const r=rectOf(s);return pt[0]>=r[0]&&pt[0]<=r[0]+r[2]&&pt[1]>=r[1]&&pt[1]<=r[1]+r[3]}).sort((a,b)=>{const ar=rectOf(a),br=rectOf(b);return ar[2]*ar[3]-br[2]*br[3]})[0]}
- const touches=new Map();canvas.oncontextmenu=e=>e.preventDefault();viewport.onpointerdown=e=>{e.preventDefault();touches.set(e.pointerId,e);viewport.setPointerCapture(e.pointerId);if(touches.size>=2){drag=null;lastTap=null;if(touches.size===2){const [a,b]=[...touches.values()];pinch={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),zoom,point:point({clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2})}}return}const pt=point(e),r=selected&&rectOf(selected),p=source.get(view);let corner=-1;if(r&&tool==='select')corner=[[r[0],r[1]],[r[0]+r[2],r[1]],[r[0],r[1]+r[3]],[r[0]+r[2],r[1]+r[3]]].findIndex(q=>Math.hypot((q[0]-pt[0])*p.width*zoom,(q[1]-pt[1])*p.height*zoom)<12);const h=hit(pt),pan=tool==='pan'||tool==='select'&&!h||e.target!==canvas;if(!pan&&e.button!==2&&tool==='select'&&h)choose(h);drag={id:e.pointerId,start:pt,screen:[e.clientX,e.clientY],scroll:[viewport.scrollLeft,viewport.scrollTop],last:pt,original:selected&&structuredClone(rectOf(selected)),action:pan?'pan':corner>=0?'resize':tool==='select'&&h?'move':'draw',corner,type:mode==='red'?(e.button===2?'keep':redType.value):mode};};
+ const touches=new Map();canvas.oncontextmenu=e=>e.preventDefault();viewport.onpointerdown=e=>{if(companion.contains(e.target))return;e.preventDefault();touches.set(e.pointerId,e);viewport.setPointerCapture(e.pointerId);if(touches.size>=2){drag=null;lastTap=null;if(touches.size===2){const [a,b]=[...touches.values()];pinch={distance:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY),zoom,point:point({clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2})}}return}const pt=point(e),r=selected&&rectOf(selected),p=source.get(view);let corner=-1;if(r&&tool==='select')corner=[[r[0],r[1]],[r[0]+r[2],r[1]],[r[0],r[1]+r[3]],[r[0]+r[2],r[1]+r[3]]].findIndex(q=>Math.hypot((q[0]-pt[0])*p.width*zoom,(q[1]-pt[1])*p.height*zoom)<12);const h=hit(pt),pan=tool==='pan'||tool==='select'&&!h||e.target!==canvas;if(!pan&&e.button!==2&&tool==='select'&&h)choose(h);drag={id:e.pointerId,start:pt,screen:[e.clientX,e.clientY],scroll:[viewport.scrollLeft,viewport.scrollTop],last:pt,original:selected&&structuredClone(rectOf(selected)),action:pan?'pan':corner>=0?'resize':tool==='select'&&h?'move':'draw',corner,type:mode==='red'?(e.button===2?'keep':redType.value):mode};};
  viewport.onpointermove=e=>{if(touches.has(e.pointerId))touches.set(e.pointerId,e);if(pinch){if(touches.size===2){const [a,b]=[...touches.values()];setZoom(pinch.zoom*Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)/(pinch.distance||1),{clientX:(a.clientX+b.clientX)/2,clientY:(a.clientY+b.clientY)/2},pinch.point)}return}if(!drag||drag.id!==e.pointerId)return;if(drag.action==='pan'){viewport.scrollLeft=drag.scroll[0]+drag.screen[0]-e.clientX;viewport.scrollTop=drag.scroll[1]+drag.screen[1]-e.clientY;return}const pt=point(e);drag.last=pt;drag.rect=[Math.min(pt[0],drag.start[0]),Math.min(pt[1],drag.start[1]),Math.abs(pt[0]-drag.start[0]),Math.abs(pt[1]-drag.start[1])];draw()};
  let lastTap=null,touchDeleteAt=0;viewport.onpointerup=safe(e=>{touches.delete(e.pointerId);if(pinch){if(!touches.size)pinch=null;drag=null;return}if(!drag||drag.id!==e.pointerId)return;const d=drag;drag=null;if(d.action==='pan'){lastTap=null;return}const pt=point(e),distance=Math.hypot(e.clientX-d.screen[0],e.clientY-d.screen[1]);if(distance<5){const h=hit(pt);if(e.pointerType==='touch'&&h&&lastTap&&Date.now()-lastTap.at<350&&Math.hypot(e.clientX-lastTap.x,e.clientY-lastTap.y)<18){selected=h;touchDeleteAt=Date.now();removeSelected();lastTap=null;return}lastTap={at:Date.now(),x:e.clientX,y:e.clientY};if(h){choose(h);return}if(mode!=='number'){selected=null;refresh();draw();return}}
   if(d.action==='move'||d.action==='resize'){let r=d.original.slice();if(d.action==='move'){r[0]=Math.max(0,Math.min(1-r[2],r[0]+pt[0]-d.start[0]));r[1]=Math.max(0,Math.min(1-r[3],r[1]+pt[1]-d.start[1]))}else{const c=d.corner,opposite=[c===0||c===2?r[0]+r[2]:r[0],c<2?r[1]+r[3]:r[1]];r=[Math.min(pt[0],opposite[0]),Math.min(pt[1],opposite[1]),Math.abs(pt[0]-opposite[0]),Math.abs(pt[1]-opposite[1])]}if(valid(r))change(()=>setSelectedRect(r.map(v=>Math.round(v*1e6)/1e6)));return}
@@ -59,7 +111,7 @@ export function openCorrection(B){
   if(mode==='number'){pending=pending||{text:text.value,font_size:Number(font.value)||34,stage:'body'};if(!pending.body_rect||pending.stage==='body'){if(view!==owner.key)throw Error('本文は編集開始したページで囲んでください');pending.body_rect=r;delete pending.answer_rect;pending.stage='answer'}else{pending.answer_page=view;pending.answer_rect=r;pending.stage='text'}storeDraft();refresh();draw();return}
   change(()=>{if(mode==='red'){const doc=B.doc();if(!doc.regions)doc.regions=redRegions(owner);doc.regions[d.type].push(r)}else B.doc().annotations.push({id:randomId(),page:1,kind:'green-mask',rect:r,color:color.value})});
  });
- viewport.onpointercancel=()=>{drag=null;pinch=null;touches.clear();lastTap=null;draw()};viewport.ondblclick=safe(e=>{e.preventDefault();if(tool==='pan'||Date.now()-touchDeleteAt<400)return;const h=hit(point(e));if(h){selected=h;removeSelected()}});viewport.onwheel=e=>{e.preventDefault();setZoom(zoom*(e.deltaY<0?1.12:1/1.12),e)};
+ viewport.onpointercancel=()=>{drag=null;pinch=null;touches.clear();lastTap=null;draw()};viewport.ondblclick=safe(e=>{if(companion.contains(e.target))return;e.preventDefault();if(tool==='pan'||Date.now()-touchDeleteAt<400)return;const h=hit(point(e));if(h){selected=h;removeSelected()}});viewport.onwheel=e=>{e.preventDefault();setZoom(zoom*(e.deltaY<0?1.12:1/1.12),e)};
  const typing=e=>e.target.closest?.('input,textarea,select');const keydown=safe(async e=>{if(closed||!dialog.open||typing(e))return;if(e.code==='Space'){e.preventDefault();space=true;draw()}else if(e.key==='Enter'){e.preventDefault();await B.goto(1)}else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();await B.goto(e.key==='ArrowLeft'?-1:1)}}),keyup=e=>{if(e.code==='Space'){space=false;draw()}};dialog.addEventListener('keydown',keydown);dialog.addEventListener('keyup',keyup);dialog.addEventListener('close',dispose,{once:true});function dispose(){if(closed)return;closed=true;drawGeneration++;dialog.removeEventListener('keydown',keydown);dialog.removeEventListener('keyup',keyup);dialog.classList.remove('kc-correction')}
  B.watch(s=>{status.textContent=s;save.disabled=publish.disabled=B.locked()});refresh();if(!dialog.open)dialog.showModal();requestAnimationFrame(loadImage);
 }

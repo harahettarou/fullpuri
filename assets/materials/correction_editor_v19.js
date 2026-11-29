@@ -1,7 +1,7 @@
-import {openCorrection} from '../classic/correction_v25.js?v=marker-toggles';
+import {openCorrection} from '../classic/correction_v25.js?v=edit-spread';
 import {editorDocument,applyEditorDocument,pageKey} from './correction_model_v19.js';
 export function materialCorrectionEditor(B){
- const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('../classic/editor_v21.css',import.meta.url);document.head.append(css);
+ const css=document.createElement('link');css.rel='stylesheet';css.href=new URL('../classic/editor_v21.css?v=edit-spread',import.meta.url);document.head.append(css);
  const dialog=document.createElement('dialog');dialog.className='kc-editor';dialog.setAttribute('aria-label','教材を編集');document.body.append(dialog);
  let current=null,watch=()=>{},generation=0;
  async function open(){

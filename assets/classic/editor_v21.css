@@ -7,3 +7,9 @@
 
 .kc-correction header{position:relative;overflow:visible}.kc-correction-extra{display:inline-block;float:right;font-size:12px}.kc-correction-extra>summary{cursor:pointer;padding:3px 7px;color:#126e65}.kc-correction-extra>.kc-correction-row{position:absolute;right:0;top:22px;z-index:50;max-width:calc(100vw - 16px);width:430px;max-height:55dvh;overflow:auto;padding:10px;background:white;border:1px solid #ddd7cd;border-radius:10px;box-shadow:0 5px 25px #0003}.kc-correction-extra[open]>summary{background:#eee9df;border-radius:5px}
 .kc-correction-viewport[data-tool=pan],.kc-correction-viewport[data-tool=pan] canvas{cursor:grab}.kc-correction-viewport[data-tool=pan]:active,.kc-correction-viewport[data-tool=pan]:active canvas{cursor:grabbing}.kc-correction-viewport{overflow-anchor:none;user-select:none;-webkit-user-select:none}
+
+.kc-correction-viewport.kc-spread{display:flex;align-items:flex-start;gap:10px;padding:10px;box-sizing:border-box}
+.kc-correction-viewport.kc-spread>canvas{flex:none;margin:0;outline:2px solid #16866f}
+.kc-editor.kc-correction .kc-companion-page{flex:none;display:flex;flex-direction:column;gap:4px;align-items:flex-start;padding:0;border:0;background:transparent;max-width:none}
+.kc-editor.kc-correction .kc-companion-page[hidden]{display:none}
+.kc-correction-viewport .kc-companion-page canvas{margin:0;max-width:none}
