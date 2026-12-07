@@ -1,4 +1,4 @@
-import {canonicalPageIndex} from './catalog_from_html_v20.js';
+import {canonicalPageIndex} from './catalog_from_html_v20.js?v=unit-cache';
 import {drawNumberText} from './number_layout_v25.js';
 import {openCorrection} from './correction_v25.js?v=2.2.8';
 import {classicTargets} from './targets_v20.js';
@@ -21,7 +21,12 @@ export async function initClassicEditor(){
  yellowSwitch.append(yellowToggle,yellowSlider);yellowLabel.append(yellowSwitch,'黄色マーカー');
  greenToggle.closest('label').after(yellowLabel);
  const switches=['orangeToggle','greenToggle','yellowToggle'].map(id=>document.getElementById(id));
- let documents=new Map(),correctionDraft=null,reopen=false,watchStatus=()=>{};let page=null,doc=null,published=null,version=0,editing=false,preview=false,uid=null,selected=null,pending=null,loaded=0,localTail=Promise.resolve(),drawLayer=null,dirty=false,undo=[],redo=[],working=false;
+ const originals=[...source.values()],revisions=new Map();
+ function originalRevision(key){
+  if(!revisions.has(key))revisions.set(key,revision(source.get(key),originals));
+  return revisions.get(key);
+ }
+ let documents=new Map(),unitRequest=null,unitExpires=0,correctionDraft=null,reopen=false,watchStatus=()=>{};let page=null,doc=null,published=null,version=0,editing=false,preview=false,uid=null,selected=null,pending=null,loaded=0,localTail=Promise.resolve(),drawLayer=null,dirty=false,undo=[],redo=[],working=false;
  let oldSwitches=null,composer=null,compatible=true,placementClick=null;
  const editURL=new URL(location.href);
  let openRequested=editURL.searchParams.get('edit')==='1'&&editURL.searchParams.get('page')===A.page()?.key;
@@ -39,6 +44,16 @@ export async function initClassicEditor(){
  const key=()=>`classic:draft:${uid}:${page.key}`;
  function message(s){status.textContent=s;watchStatus(s);status.classList.toggle('kc-warning',/失敗|未確認|競合|更新|保持|設定/.test(s))}
  function api(path,options={}){return R.api('/classic-edits/'+path,options)}
+ function unitDocuments(){
+  if(!unitRequest||Date.now()>=unitExpires){
+   unitExpires=Infinity;
+   unitRequest=api('_unit?pages='+[...source.keys()].join(',')).then(response=>{
+    unitExpires=Date.now()+60000;
+    return new Map(response.pages.filter(n=>source.has(n.page_key)&&n.data.fingerprint===originalRevision(n.page_key)).map(n=>[n.page_key,n.data]));
+   }).catch(error=>{unitRequest=null;throw error});
+  }
+  return unitRequest;
+ }
  function local(){if(!uid||!page||!editing)return Promise.resolve();const k=key(),value=dirty||pending||composer||correctionDraft?{correction:correctionDraft&&structuredClone(correctionDraft),composer:composer&&structuredClone(composer),data:structuredClone(doc),version,pending:pending&&structuredClone(pending)}:undefined;localTail=localTail.catch(()=>{}).then(()=>R.change(k,()=>value));return localTail}
  function enabled(){if(!editing||working||pending)throw Error('未完了の保存を再送するか、編集状態を確認してください')}
  const safe=fn=>async e=>{try{await fn(e)}catch(e){if(!pending)message(e.message);if(dialog.open){let n=dialog.querySelector('.kc-warning');if(!n){n=make('p');n.className='kc-warning';dialog.prepend(n)}n.textContent=e.message}}};
@@ -50,11 +65,22 @@ export async function initClassicEditor(){
  function stopDraw(){drawLayer?.remove();drawLayer=null;cancelDraw.hidden=true}
  function notify(){stage.classList.toggle('kc-editing',editing);const result=classicTargets(page,editing?doc:published,source);window.KopuriClassicTargets=window.KopuriClassicTargets||{};window.KopuriClassicSuppressed=window.KopuriClassicSuppressed||{};window.KopuriClassicSuppressed[page.key]=result.suppressed;window.KopuriClassicTargets[page.key]=result.targets;document.dispatchEvent(new Event('kopuri:classic-edits'))}
  function editedNumber(n){const original=nativeItems(source.get(page.key),[...source.values()]).find(o=>o.ref===n.ref);return !original||n.text!==original.text||n.font_size!==original.font_size||n.rect.some((v,i)=>Math.abs(v-original.rect[i])>.000001)}
+ let appliedPage,appliedData,appliedDocuments,notifiedPage,notifiedData,wasEditing,yellowMasks=[];
+ function finishPaint(data){
+  if(editing||wasEditing||notifiedPage!==page||notifiedData!==data){
+   notifiedPage=page;notifiedData=data;wasEditing=editing;
+   notify();
+  }
+  lock();
+ }
  function paint(){if(!page)return;stage.classList.toggle('kc-editing',editing);const data=editing?doc:published;
-  applyNative(page,A.pages(),source,data,documents);
-  const yellowMasks=(page.greenHide||[]).filter(r=>markerChannel(r.color)==='yellow');
-  if(yellowMasks.length)page.greenHide=page.greenHide.filter(r=>markerChannel(r.color)==='green');
-  A.redraw();if(!yellowMasks.length&&!editing&&!data?.annotations?.length&&!data?.native?.some(n=>n.kind==='orange'&&n.enabled&&editedNumber(n))&&![...documents.values(),data].some(d=>d?.pairs?.some(n=>n.enabled))){canvas.width=1;canvas.height=1;notify();lock();return}const ctx=canvas.getContext('2d');if(canvas.width!==page.width)canvas.width=page.width;if(canvas.height!==page.height)canvas.height=page.height;ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(editing||wasEditing||appliedPage!==page||appliedData!==data||appliedDocuments!==documents){
+   applyNative(page,A.pages(),source,data,documents);
+   yellowMasks=(page.greenHide||[]).filter(r=>markerChannel(r.color)==='yellow');
+   if(yellowMasks.length)page.greenHide=page.greenHide.filter(r=>markerChannel(r.color)==='green');
+   appliedPage=page;appliedData=data;appliedDocuments=documents;
+  }
+  A.redraw();if(!yellowMasks.length&&!editing&&!data?.annotations?.length&&!data?.native?.some(n=>n.kind==='orange'&&n.enabled&&editedNumber(n))&&![...documents.values(),data].some(d=>d?.pairs?.some(n=>n.enabled))){if(canvas.width!==1)canvas.width=1;if(canvas.height!==1)canvas.height=1;finishPaint(data);return}const ctx=canvas.getContext('2d');if(canvas.width!==page.width)canvas.width=page.width;if(canvas.height!==page.height)canvas.height=page.height;ctx.clearRect(0,0,canvas.width,canvas.height);
   stage.classList.toggle('kc-editing',editing);const view=A.view(),active=view.mode==='range'&&!view.drawing?view.ranges:[],ed=editing&&!preview;
   const draw=(shown)=>{if(!shown.yellow){ctx.fillStyle=markerColors.yellow;for(const {x,y,width,height} of yellowMasks)ctx.fillRect(x,y,width,height)}for(const [key,d]of new Map([...documents,[page.key,data]]))for(const pair of d?.pairs||[]){if(!pair.enabled)continue;if(pair.answer_page===page.key){ctx.fillStyle='#fff';ctx.fillRect(...pixels(pair.answer_rect,page))}if(key===page.key&&(ed||shown.orange)){drawNumberText(ctx,pixels(pair.body_rect,page),pair.text,pair.font_size)}}if(ed||shown.orange)for(const n of data?.native||[]){if(n.kind==='orange'&&n.enabled&&n.text&&(ed||editedNumber(n)))drawNumberText(ctx,pixels(n.rect,page),n.text,n.font_size)}for(const a of data?.annotations||[]){const [x,y,w,h]=pixels(a.rect,page);if(a.kind==='white-cover'||a.kind==='text'&&a.cover){ctx.fillStyle='#fff';ctx.fillRect(x,y,w,h)}
    if(a.kind==='text'){if(!ed&&a.color!=='black'&&!shown[a.color])continue;ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();ctx.fillStyle={orange:'#e6812b',red:'#d12424',green:'#168245',black:'#20252b'}[a.color];ctx.font=`700 ${a.font_size}px sans-serif`;ctx.textBaseline='top';a.text.split('\n').forEach((s,i)=>ctx.fillText(s,x+2,y+2+i*a.font_size*1.15));ctx.restore()}
@@ -62,7 +88,7 @@ export async function initClassicEditor(){
    if(ed){ctx.strokeStyle='#1785c2';ctx.lineWidth=2;ctx.strokeRect(x,y,w,h)}
   }};
   const shown={orange:view.orange,red:view.orange,green:view.green,yellow:yellowToggle.checked,black:true};if(active.length&&!ed){draw({orange:false,red:false,green:false,yellow:false,black:true});ctx.save();ctx.beginPath();active.forEach(r=>{const q=pixels(r,page);ctx.rect(...q)});ctx.clip();ctx.clearRect(0,0,page.width,page.height);draw(shown);ctx.restore()}else draw(shown);
-  if(ed)for(const n of doc.native){if(!n.enabled)continue;ctx.strokeStyle=n.kind==='green'?'#16866f':'#de6f3c';ctx.lineWidth=2;ctx.strokeRect(...pixels(n.rect,page))}notify();lock();
+  if(ed)for(const n of doc.native){if(!n.enabled)continue;ctx.strokeStyle=n.kind==='green'?'#16866f':'#de6f3c';ctx.lineWidth=2;ctx.strokeRect(...pixels(n.rect,page))}finishPaint(data);
  }
  function update(fn){enabled();undo.push(structuredClone(doc));if(undo.length>50)undo.shift();redo=[];fn();dirty=true;local().catch(e=>message('端末への退避に失敗：'+e.message));paint();message('未保存の編集があります（この端末に保持）')}
  async function operation(action){
@@ -96,11 +122,17 @@ export async function initClassicEditor(){
  async function history(){const r=await api(page.key+'/history');dialog.replaceChildren(make('h2','保存・公開履歴'),btn('戻る',show));const list=make('div');dialog.append(list);const append=rows=>rows.forEach(h=>list.append(make('p',`第${h.version}版・${{save:'下書き保存',publish:'公開',unpublish:'公開取り消し'}[h.action]}・${R.formatDate(h.at)}`)));append(r.history);let before=r.next_before;const more=btn('さらに表示',async()=>{const next=await api(page.key+'/history?before='+before);append(next.history);before=next.next_before;more.hidden=!before});more.hidden=!before;dialog.append(more)}
  async function begin(){if(editing)return;const auth=R.state().auth;if(!auth||!R.state().account.shared_notes_admin)throw Error('管理者としてログインしてください');uid=auth.user_id;const k=page.key,r=await api(k+'?edit=1');if(uid!==R.state().auth?.user_id||page.key!==k)throw Error('ログイン状態が変わりました');version=r.version;published=r.published;doc=r.draft||emptyData(source.get(k),[...source.values()]);if(doc.fingerprint!==revision(source.get(k),[...source.values()]))throw Error('古プリ本体が更新されています。編集を書き出して内容を確認する必要があります');editing=true;oldSwitches=switches.map(n=>n.checked);for(const n of switches){n.checked=true;n.dispatchEvent(new Event('change'))}dirty=false;pending=null;composer=null;correctionDraft=null;const localDraft=await R.read(key());if(localDraft&&confirm('この端末に未保存の編集があります。復元しますか？')){doc=localDraft.data;composer=localDraft.composer||null;correctionDraft=localDraft.correction||null;version=localDraft.version;pending=localDraft.pending;dirty=true}tools.hidden=false;message(pending?'保存結果が未確認です。未完了の操作を再送してください':'編集中。原本は変更しません');paint();show()}
  async function end(){if(working)throw Error('保存が終わるまでお待ちください');await local();stopDraw();dialog.close();editing=false;preview=false;composer=null;correctionDraft=null;if(oldSwitches){switches.forEach((n,i)=>{n.checked=oldSwitches[i];n.dispatchEvent(new Event('change'))});oldSwitches=null}doc=null;pending=null;dirty=false;undo=[];redo=[];tools.hidden=true;paint()}
- async function load(){const p=A.page();if(!p)return;if(page?.key===p.key)return;ready=false;await end();page=p;lock();published=null;canvas.width=p.width;canvas.height=p.height;const token=++loaded;paint();try{const index=await canonicalPageIndex(p,R.rootURL);compatible=index[p.key]?.fingerprint===revision(source.get(p.key),[...source.values()]);if(!compatible){const canonical=make('a','正規のNo.ページを開く');const url=new URL(index[p.key].href,R.rootURL);url.searchParams.set('page',p.key);canonical.href=url.href;tools.replaceChildren(canonical,status);tools.hidden=false;message('この複製ページは原本情報が異なるため、正規ページで編集してください');lock();return}const response=await api('_unit?pages='+[...source.keys()].join(','));documents=new Map(response.pages.filter(n=>source.has(n.page_key)&&n.data.fingerprint===revision(source.get(n.page_key),[...source.values()])).map(n=>[n.page_key,n.data]));const r={data:documents.get(p.key)||null};if(token!==loaded||page.key!==p.key)return;published=r.data;if(published&&published.fingerprint!==revision(source.get(p.key),[...source.values()])){published=null;message('古プリ本体の更新により公開編集を一時停止しています。管理者が確認してください');return}ready=true;paint();if(reopen){reopen=false;await begin()}await openFromLink()}catch(e){message('公開編集の取得に失敗：'+e.message+'（再読み込みで再試行）');tools.hidden=false}}
+ async function load(){const p=A.page();if(!p)return;if(page?.key===p.key)return;ready=false;const token=++loaded;if(editing)await end();if(token!==loaded)return;if(A.page()?.key!==p.key){ready=!!page;return}page=p;lock();published=documents.get(p.key)||null;paint();try{const index=await canonicalPageIndex(p,R.rootURL);if(token!==loaded)return;compatible=index[p.key]?.fingerprint===originalRevision(p.key);if(!compatible){const canonical=make('a','正規のNo.ページを開く');const url=new URL(index[p.key].href,R.rootURL);url.searchParams.set('page',p.key);canonical.href=url.href;tools.replaceChildren(canonical,status);tools.hidden=false;message('この複製ページは原本情報が異なるため、正規ページで編集してください');lock();return}const fresh=await unitDocuments();if(token!==loaded||page.key!==p.key)return;documents=fresh;published=documents.get(p.key)||null;if(published&&published.fingerprint!==originalRevision(p.key)){published=null;message('古プリ本体の更新により公開編集を一時停止しています。管理者が確認してください');return}ready=true;paint();if(reopen){reopen=false;await begin()}await openFromLink()}catch(e){if(token!==loaded)return;message('公開編集の取得に失敗：'+e.message+'（再読み込みで再試行）');tools.hidden=false}}
  const openEditorButton=safe(async()=>{
   if(!ready){if(tools.hidden)message('編集データを読み込んでいます');tools.hidden=false;return}
   try{await begin()}catch(error){tools.hidden=false;throw error}
  });
- launch.onclick=openEditorButton;document.addEventListener('kopuri:page',()=>safe(load)());for(const name of ['change','click'])document.addEventListener(name,e=>{if(['orangeToggle','greenToggle','yellowToggle','allMode','rangeMode','addRange','clearRanges'].includes(e.target.id)||e.target.closest?.('#ranges'))requestAnimationFrame(()=>{if(page)paint()})});document.getElementById('drawCanvas')?.addEventListener('pointerup',()=>requestAnimationFrame(paint));document.getElementById('baseImg')?.addEventListener('load',()=>{if(page)paint()});
+ let paintScheduled=false;
+ function schedulePaint(){
+  if(paintScheduled)return;
+  paintScheduled=true;
+  requestAnimationFrame(()=>{paintScheduled=false;if(page)paint()});
+ }
+ launch.onclick=openEditorButton;document.addEventListener('kopuri:page',()=>safe(load)());for(const name of ['change','click'])document.addEventListener(name,e=>{if(['orangeToggle','greenToggle','yellowToggle','allMode','rangeMode','addRange','clearRanges'].includes(e.target.id)||e.target.closest?.('#ranges'))schedulePaint()});document.getElementById('drawCanvas')?.addEventListener('pointerup',schedulePaint);document.getElementById('baseImg')?.addEventListener('load',schedulePaint);
  R.subscribe(()=>{const who=R.state().auth?.user_id;if(editing&&who!==uid){stopDraw();dialog.close();editing=false;doc=null;pending=null;dirty=false;tools.hidden=true;paint()}lock();openFromLink()});window.addEventListener('beforeunload',e=>{if(editing&&(dirty||pending||working||composer||correctionDraft)){e.preventDefault();e.returnValue=''}});await load();lock();
 }

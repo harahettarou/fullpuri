@@ -1,4 +1,4 @@
-import {canonicalPageIndex} from '../classic/catalog_from_html_v20.js';
+import {canonicalPageIndex} from '../classic/catalog_from_html_v20.js?v=unit-cache';
 import {memoSummary} from './memo_summary_v28.js';
 import {observeLayout,targetCache} from './layout_v26.js';
 import {fillAccount} from './account_controls_v12.js';
