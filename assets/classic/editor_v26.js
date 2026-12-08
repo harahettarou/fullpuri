@@ -8,7 +8,7 @@ import {markerColors,markerChannel,markerLabel,textAt} from '../materials/editor
 const make=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n};
 export async function initClassicEditor(){
  const A=window.KopuriReviewAdapter,stage=document.getElementById('stage');if(!A?.pages||!stage)return;
- const link=make('link');link.rel='stylesheet';link.href=new URL('./editor_v21.css?v=2.2.8',import.meta.url);document.head.append(link);
+ const link=make('link');link.rel='stylesheet';link.href=new URL('./editor_v21.css?v=draft-recovery',import.meta.url);document.head.append(link);
  const source=new Map(A.pages().map(p=>[p.key,structuredClone(p)])),canvas=make('canvas');canvas.className='kc-canvas';stage.append(canvas);
  const launch=make('button','古プリを編集');launch.className='kc-edit-button';launch.hidden=true;const pageLine=make('div');pageLine.className='kc-page-line';const pageInfo=document.getElementById('pageInfo');pageInfo.before(pageLine);pageLine.append(pageInfo,launch);
  const tools=make('div');tools.className='kc-tools';tools.hidden=true;const status=make('output');status.setAttribute('role','status');
@@ -27,6 +27,9 @@ export async function initClassicEditor(){
   return revisions.get(key);
  }
  let documents=new Map(),unitRequest=null,unitExpires=0,correctionDraft=null,reopen=false,watchStatus=()=>{};let page=null,doc=null,published=null,version=0,editing=false,preview=false,uid=null,selected=null,pending=null,loaded=0,localTail=Promise.resolve(),drawLayer=null,dirty=false,undo=[],redo=[],working=false;
+ let starting=false,restoreOwner=null;
+ const recovery=make('section');recovery.className='kc-draft-recovery';recovery.hidden=true;
+ recovery.setAttribute('aria-label','端末の下書き');tools.before(recovery);
  let oldSwitches=null,composer=null,compatible=true,placementClick=null;
  const editURL=new URL(location.href);
  let openRequested=editURL.searchParams.get('edit')==='1'&&editURL.searchParams.get('page')===A.page()?.key;
@@ -61,7 +64,7 @@ export async function initClassicEditor(){
  const reconcile=btn('競合・保存内容を確認',()=>{dialog.replaceChildren(make('h2','未完了の保存を確認'),make('p','まず再送を試してください。別端末との競合が続く場合は、編集を書き出したうえで最新の内容を確認できます。'),btn('編集を書き出す',backup),btn('入力を残して最新版に合わせる',async()=>{if(!confirm('サーバーの最新内容を取得し、この端末の入力を次の保存に使いますか？次に保存するとサーバーの下書きを置き換えます。'))return;const r=await api(page.key+'?edit=1');version=r.version;published=r.published;pending=null;dirty=true;await local();paint();show()}),btn('端末の変更を破棄して最新を読む',async()=>{if(!confirm('端末の未保存入力と未完了操作を破棄しますか？必要なら先に書き出してください。'))return;const r=await api(page.key+'?edit=1');doc=r.draft||emptyData(source.get(page.key),[...source.values()]);version=r.version;published=r.published;pending=null;composer=null;dirty=false;await local();paint();show()}),btn('閉じる',()=>dialog.close()));if(!dialog.open)dialog.showModal()}),backupButton=btn('編集を書き出す',backup);
  const openButton=btn('編集メニュー',()=>show()),testButton=btn('表示を試す',()=>{preview=!preview;testButton.textContent=preview?'編集表示に戻す':'表示を試す';paint()}),saveButton=btn('下書きを保存',()=>operation('save')),pubButton=btn('公開する',async()=>{if(!confirm('このページの編集を全員に公開しますか？'))return;if(dirty)await operation('save');await operation('publish')}),retry=btn('未完了の操作を再送',()=>{if(pending)return operation(pending.action)}),cancelDraw=btn('配置を中止',()=>stopDraw()),closeButton=btn('編集を終了',()=>end());
  for(const b of [openButton,closeButton,retry,reconcile])b.classList.add('kc-main-action');retry.hidden=true;cancelDraw.hidden=true;tools.append(openButton,testButton,saveButton,pubButton,retry,reconcile,backupButton,cancelDraw,closeButton,status);
- function lock(){for(const b of [openButton,testButton,saveButton,pubButton,closeButton])b.hidden=!editing;for(const b of [openButton,testButton,saveButton,pubButton])b.disabled=working||!!pending;retry.hidden=!pending;retry.disabled=working;reconcile.hidden=!editing||!pending;reconcile.disabled=working;backupButton.hidden=!editing;launch.hidden=!compatible||!page||R.state().sessionExpired||!R.state().account.shared_notes_admin||editing;watchStatus(status.textContent)}
+ function lock(){for(const b of [openButton,testButton,saveButton,pubButton,closeButton])b.hidden=!editing;for(const b of [openButton,testButton,saveButton,pubButton])b.disabled=working||!!pending;retry.hidden=!pending;retry.disabled=working;reconcile.hidden=!editing||!pending;reconcile.disabled=working;backupButton.hidden=!editing;launch.disabled=starting;launch.hidden=!compatible||!page||R.state().sessionExpired||!R.state().account.shared_notes_admin||editing;watchStatus(status.textContent)}
  function stopDraw(){drawLayer?.remove();drawLayer=null;cancelDraw.hidden=true}
  function notify(){stage.classList.toggle('kc-editing',editing);const result=classicTargets(page,editing?doc:published,source);window.KopuriClassicTargets=window.KopuriClassicTargets||{};window.KopuriClassicSuppressed=window.KopuriClassicSuppressed||{};window.KopuriClassicSuppressed[page.key]=result.suppressed;window.KopuriClassicTargets[page.key]=result.targets;document.dispatchEvent(new Event('kopuri:classic-edits'))}
  function editedNumber(n){const original=nativeItems(source.get(page.key),[...source.values()]).find(o=>o.ref===n.ref);return !original||n.text!==original.text||n.font_size!==original.font_size||n.rect.some((v,i)=>Math.abs(v-original.rect[i])>.000001)}
@@ -120,9 +123,42 @@ export async function initClassicEditor(){
  function selectItem(a,native){selected=a;dialog.replaceChildren(make('h2',native?'既存の項目を変更':'追加した項目を変更'));if(!native&&a.kind==='text')dialog.append(btn('文字・色・大きさを変更',()=>textForm(a)));if(native&&a.kind==='orange'){const text=make('textarea'),font=make('input');text.value=a.text;text.maxLength=500;font.type='number';font.min=4;font.max=512;font.value=a.font_size;dialog.append(text,font,btn('文字を更新',()=>{if(!text.value.trim()||Number(font.value)<4||Number(font.value)>512)throw Error('文字と大きさを確認してください');update(()=>Object.assign(a,{text:text.value.trim(),font_size:Number(font.value)}));show()}))}
   dialog.append(btn('位置・大きさを変更',()=>place('move')),btn(native?(a.enabled?'この項目を非表示にする':'この項目を戻す'):'この項目を削除',()=>{update(()=>{if(native)a.enabled=!a.enabled;else doc.annotations=doc.annotations.filter(n=>n.id!==a.id)});show()}),btn('戻る',show))}
  async function history(){const r=await api(page.key+'/history');dialog.replaceChildren(make('h2','保存・公開履歴'),btn('戻る',show));const list=make('div');dialog.append(list);const append=rows=>rows.forEach(h=>list.append(make('p',`第${h.version}版・${{save:'下書き保存',publish:'公開',unpublish:'公開取り消し'}[h.action]}・${R.formatDate(h.at)}`)));append(r.history);let before=r.next_before;const more=btn('さらに表示',async()=>{const next=await api(page.key+'/history?before='+before);append(next.history);before=next.next_before;more.hidden=!before});more.hidden=!before;dialog.append(more)}
- async function begin(){if(editing)return;const auth=R.state().auth;if(!auth||!R.state().account.shared_notes_admin)throw Error('管理者としてログインしてください');uid=auth.user_id;const k=page.key,r=await api(k+'?edit=1');if(uid!==R.state().auth?.user_id||page.key!==k)throw Error('ログイン状態が変わりました');version=r.version;published=r.published;doc=r.draft||emptyData(source.get(k),[...source.values()]);if(doc.fingerprint!==revision(source.get(k),[...source.values()]))throw Error('古プリ本体が更新されています。編集を書き出して内容を確認する必要があります');editing=true;oldSwitches=switches.map(n=>n.checked);for(const n of switches){n.checked=true;n.dispatchEvent(new Event('change'))}dirty=false;pending=null;composer=null;correctionDraft=null;const localDraft=await R.read(key());if(localDraft&&confirm('この端末に未保存の編集があります。復元しますか？')){doc=localDraft.data;composer=localDraft.composer||null;correctionDraft=localDraft.correction||null;version=localDraft.version;pending=localDraft.pending;dirty=true}tools.hidden=false;message(pending?'保存結果が未確認です。未完了の操作を再送してください':'編集中。原本は変更しません');paint();show()}
+ function closeRecovery(){
+  restoreOwner=null;recovery.hidden=true;recovery.replaceChildren();
+ }
+ function editPage(auth,p,response,localDraft){
+  if(R.state().auth?.user_id!==auth.user_id||A.page()?.key!==p.key||page?.key!==p.key)return;
+  closeRecovery();
+  const serverDraft=response.draft||emptyData(source.get(p.key),originals);
+  if(serverDraft.fingerprint!==originalRevision(p.key))throw Error('古プリ本体が更新されています。編集を書き出して内容を確認する必要があります');
+  uid=auth.user_id;version=localDraft?.version??response.version;published=response.published;
+  doc=localDraft?.data??serverDraft;
+  pending=localDraft?.pending??null;composer=localDraft?.composer??null;
+  correctionDraft=localDraft?.correction??null;dirty=!!localDraft;
+  editing=true;oldSwitches=switches.map(n=>n.checked);
+  for(const n of switches){n.checked=true;n.dispatchEvent(new Event('change'))}
+  tools.hidden=false;
+  message(pending?'保存結果が未確認です。未完了の操作を再送してください':localDraft?'端末の下書きを復元しました':'編集中。原本は変更しません');
+  paint();show();
+ }
+ async function begin(){
+  if(editing||starting)return;
+  if(!recovery.hidden){recovery.querySelector('button')?.focus();return}
+  const auth=R.state().auth,p=page;
+  if(!auth||!R.state().account.shared_notes_admin)throw Error('管理者としてログインしてください');
+  starting=true;lock();
+  try{
+   const [response,localDraft]=await Promise.all([api(p.key+'?edit=1'),R.read(`classic:draft:${auth.user_id}:${p.key}`)]);
+   if(R.state().auth?.user_id!==auth.user_id||A.page()?.key!==p.key||page?.key!==p.key)return;
+   if(!localDraft){editPage(auth,p,response,null);return}
+   const restore=btn('復元して編集',()=>editPage(auth,p,response,localDraft));
+   const close=btn('閉じる',()=>{closeRecovery();launch.focus()});
+   recovery.replaceChildren(make('p',p.label+' に端末の未保存の編集があります。'),restore,close);
+   restoreOwner=auth.user_id;recovery.hidden=false;restore.focus();
+  }finally{starting=false;lock()}
+ }
  async function end(){if(working)throw Error('保存が終わるまでお待ちください');await local();stopDraw();dialog.close();editing=false;preview=false;composer=null;correctionDraft=null;if(oldSwitches){switches.forEach((n,i)=>{n.checked=oldSwitches[i];n.dispatchEvent(new Event('change'))});oldSwitches=null}doc=null;pending=null;dirty=false;undo=[];redo=[];tools.hidden=true;paint()}
- async function load(){const p=A.page();if(!p)return;if(page?.key===p.key)return;ready=false;const token=++loaded;if(editing)await end();if(token!==loaded)return;if(A.page()?.key!==p.key){ready=!!page;return}page=p;lock();published=documents.get(p.key)||null;paint();try{const index=await canonicalPageIndex(p,R.rootURL);if(token!==loaded)return;compatible=index[p.key]?.fingerprint===originalRevision(p.key);if(!compatible){const canonical=make('a','正規のNo.ページを開く');const url=new URL(index[p.key].href,R.rootURL);url.searchParams.set('page',p.key);canonical.href=url.href;tools.replaceChildren(canonical,status);tools.hidden=false;message('この複製ページは原本情報が異なるため、正規ページで編集してください');lock();return}const fresh=await unitDocuments();if(token!==loaded||page.key!==p.key)return;documents=fresh;published=documents.get(p.key)||null;if(published&&published.fingerprint!==originalRevision(p.key)){published=null;message('古プリ本体の更新により公開編集を一時停止しています。管理者が確認してください');return}ready=true;paint();if(reopen){reopen=false;await begin()}await openFromLink()}catch(e){if(token!==loaded)return;message('公開編集の取得に失敗：'+e.message+'（再読み込みで再試行）');tools.hidden=false}}
+ async function load(){const p=A.page();if(!p)return;if(page?.key===p.key)return;closeRecovery();ready=false;const token=++loaded;if(editing)await end();if(token!==loaded)return;if(A.page()?.key!==p.key){ready=!!page;return}page=p;lock();published=documents.get(p.key)||null;paint();try{const index=await canonicalPageIndex(p,R.rootURL);if(token!==loaded)return;compatible=index[p.key]?.fingerprint===originalRevision(p.key);if(!compatible){const canonical=make('a','正規のNo.ページを開く');const url=new URL(index[p.key].href,R.rootURL);url.searchParams.set('page',p.key);canonical.href=url.href;tools.replaceChildren(canonical,status);tools.hidden=false;message('この複製ページは原本情報が異なるため、正規ページで編集してください');lock();return}const fresh=await unitDocuments();if(token!==loaded||page.key!==p.key)return;documents=fresh;published=documents.get(p.key)||null;if(published&&published.fingerprint!==originalRevision(p.key)){published=null;message('古プリ本体の更新により公開編集を一時停止しています。管理者が確認してください');return}ready=true;paint();if(reopen){reopen=false;await begin()}await openFromLink()}catch(e){if(token!==loaded)return;message('公開編集の取得に失敗：'+e.message+'（再読み込みで再試行）');tools.hidden=false}}
  const openEditorButton=safe(async()=>{
   if(!ready){if(tools.hidden)message('編集データを読み込んでいます');tools.hidden=false;return}
   try{await begin()}catch(error){tools.hidden=false;throw error}
@@ -134,5 +170,5 @@ export async function initClassicEditor(){
   requestAnimationFrame(()=>{paintScheduled=false;if(page)paint()});
  }
  launch.onclick=openEditorButton;document.addEventListener('kopuri:page',()=>safe(load)());for(const name of ['change','click'])document.addEventListener(name,e=>{if(['orangeToggle','greenToggle','yellowToggle','allMode','rangeMode','addRange','clearRanges'].includes(e.target.id)||e.target.closest?.('#ranges'))schedulePaint()});document.getElementById('drawCanvas')?.addEventListener('pointerup',schedulePaint);document.getElementById('baseImg')?.addEventListener('load',schedulePaint);
- R.subscribe(()=>{const who=R.state().auth?.user_id;if(editing&&who!==uid){stopDraw();dialog.close();editing=false;doc=null;pending=null;dirty=false;tools.hidden=true;paint()}lock();openFromLink()});window.addEventListener('beforeunload',e=>{if(editing&&(dirty||pending||working||composer||correctionDraft)){e.preventDefault();e.returnValue=''}});await load();lock();
+ R.subscribe(()=>{const who=R.state().auth?.user_id;if(restoreOwner&&restoreOwner!==who)closeRecovery();if(editing&&who!==uid){stopDraw();dialog.close();editing=false;doc=null;pending=null;dirty=false;tools.hidden=true;paint()}lock();openFromLink()});window.addEventListener('beforeunload',e=>{if(editing&&(dirty||pending||working||composer||correctionDraft)){e.preventDefault();e.returnValue=''}});await load();lock();
 }

@@ -13,3 +13,5 @@
 .kc-correction header>.kc-correction-actions{grid-template-columns:repeat(5,minmax(0,1fr))}
 .kc-editor.kc-correction header>.kc-correction-modes>button,.kc-editor.kc-correction header>.kc-correction-actions>button{min-width:0;white-space:normal;overflow-wrap:anywhere}
 @media(max-width:420px){.kc-editor.kc-correction header>.kc-correction-modes>button,.kc-editor.kc-correction header>.kc-correction-actions>button{font-size:11px;padding-inline:2px}}
+
+.kc-draft-recovery{display:flex;flex-wrap:wrap;align-items:center;gap:6px;width:100%;grid-column:1/-1;padding:6px;border:1px solid #ddd7cd;border-radius:8px;font-size:13px}.kc-draft-recovery[hidden]{display:none}.kc-draft-recovery p{margin:0;flex:1 0 100%}
