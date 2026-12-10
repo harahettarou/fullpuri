@@ -1,6 +1,6 @@
 import {canonicalPageIndex} from './catalog_from_html_v20.js?v=unit-cache';
 import {drawNumberText} from './number_layout_v25.js';
-import {openCorrection} from './correction_v25.js?v=2.2.8';
+import {openCorrection} from './correction_v25.js?v=save-recovery';
 import {classicTargets} from './targets_v20.js';
 import * as R from '../review/core_v12.js';
 import {emptyData,applyNative,revision,pixels,nativeItems} from './model_v19.js';
@@ -8,7 +8,7 @@ import {markerColors,markerChannel,markerLabel,textAt} from '../materials/editor
 const make=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n};
 export async function initClassicEditor(){
  const A=window.KopuriReviewAdapter,stage=document.getElementById('stage');if(!A?.pages||!stage)return;
- const link=make('link');link.rel='stylesheet';link.href=new URL('./editor_v21.css?v=draft-recovery',import.meta.url);document.head.append(link);
+ const link=make('link');link.rel='stylesheet';link.href=new URL('./editor_v21.css?v=save-recovery',import.meta.url);document.head.append(link);
  const source=new Map(A.pages().map(p=>[p.key,structuredClone(p)])),canvas=make('canvas');canvas.className='kc-canvas';stage.append(canvas);
  const launch=make('button','古プリを編集');launch.className='kc-edit-button';launch.hidden=true;const pageLine=make('div');pageLine.className='kc-page-line';const pageInfo=document.getElementById('pageInfo');pageInfo.before(pageLine);pageLine.append(pageInfo,launch);
  const tools=make('div');tools.className='kc-tools';tools.hidden=true;const status=make('output');status.setAttribute('role','status');
@@ -97,9 +97,10 @@ export async function initClassicEditor(){
  async function operation(action){
   if(working)return;if(correctionDraft&&!pending)throw Error('番号対応の選択が残っています。「対応を登録」または「選択を解除」を押してください');if(composer&&!pending)throw Error('配置・更新前の文字があります。先に反映するか入力をクリアしてください');if(!editing||uid!==R.state().auth?.user_id)throw Error('管理者としてログインしてください');stopDraw();if(pending&&pending.action!==action)throw Error('先に未完了の操作を再送してください');
   if(action==='save'&&!dirty&&!pending)return;
-  if(!pending)pending={action,op_id:R.random(),expected:version,...(action==='save'?{data:structuredClone(doc)}:{})};await local();const owner=uid,k=page.key;working=true;lock();message('サーバーに保存中…');
-  try{const r=await api(k+'/operations',{method:'POST',body:JSON.stringify(pending)});if(owner!==R.state().auth?.user_id||page.key!==k)throw Error('ログイン状態が変わりました');version=r.version;published=r.published;documents.set(page.key,published);if(action==='save')dirty=false;pending=null;await local();message(action==='publish'?'公開しました':action==='unpublish'?'公開を取り消しました':'サーバーに下書き保存済み');paint()}
-  catch(e){dialog.close();message('保存失敗・結果未確認：'+e.message+'。入力と操作はこの端末に保持しています');throw e}finally{working=false;lock()}
+  if(!pending)pending={action,op_id:R.random(),expected:version,...(action==='save'?{data:structuredClone(doc)}:{})};
+  const owner=uid,k=page.key;working=true;lock();message('サーバーに保存中…');
+  try{await local();if(owner!==R.state().auth?.user_id||page?.key!==k)throw Error('ログイン状態が変わりました');const r=await api(k+'/operations',{method:'POST',body:JSON.stringify(pending)});if(owner!==R.state().auth?.user_id||page.key!==k)throw Error('ログイン状態が変わりました');version=r.version;published=r.published;documents.set(page.key,published);if(action==='save')dirty=false;pending=null;await local();message(action==='publish'?'公開しました':action==='unpublish'?'公開を取り消しました':'サーバーに下書き保存済み');paint()}
+  catch(e){message(pending?'保存結果を確認できませんでした。未完了の操作を再送できます。':'サーバーへの保存は完了しましたが、端末の下書きを更新できませんでした。');throw e}finally{working=false;lock()}
  }
  function place(kind,value=null){enabled();if(composer&&kind!=='text')throw Error('文字の入力が残っています。先に配置・更新するか入力をクリアしてください');stopDraw();dialog.close();preview=false;drawLayer=make('div');drawLayer.className='kc-capture';stage.append(drawLayer);cancelDraw.hidden=false;message(kind==='move'?'新しい位置・大きさを囲んでください':'置く場所をタップ、または範囲を囲んでください');let start=null,pointer=null,box=null;
   const point=e=>{const r=stage.getBoundingClientRect();return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width)),Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))]};
@@ -109,7 +110,7 @@ export async function initClassicEditor(){
   drawLayer.onpointerup=safe(e=>{if(!start||e.pointerId!==pointer)return;e.stopPropagation();e.preventDefault();let r=rect(e);if(r[2]<.005||r[3]<.005){if(kind!=='text'){stopDraw();return}r=textAt(point(e),value.text,value.font_size,page.width,page.height)}r=r.map(v=>Math.round(v*1e6)/1e6);placementClick={x:e.clientX,y:e.clientY,at:Date.now()};stopDraw();if(kind==='text')composer=null;update(()=>{if(kind==='move')selected.rect=r;else doc.annotations.push({id:crypto.randomUUID().replaceAll('-',''),page:1,kind,rect:r,...value})});show()});
  }
  function backup(){const b=new Blob([JSON.stringify({page:page.key,version,data:doc,pending,composer},null,2)],{type:'application/json'}),a=make('a'),u=URL.createObjectURL(b);a.href=u;a.download=page.key+'_編集_v19.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),10000)}
- function show(){if(!editing)return;openCorrection({dialog,source,page:()=>source.get(page.key),doc:()=>doc,update,locked:()=>working||!!pending,watch:fn=>{watchStatus=fn;fn(status.textContent)},draft:()=>correctionDraft,setDraft:value=>{correctionDraft=value;local()},save:()=>operation('save'),publish:async()=>{if(!confirm('このページの編集を全員に公開しますか？'))return;if(dirty)await operation('save');await operation('publish')},end,legacy:legacyShow,undo:()=>{enabled();if(undo.length){redo.push(doc);doc=undo.pop();dirty=true;local();paint()}},redo:()=>{enabled();if(redo.length){undo.push(doc);doc=redo.pop();dirty=true;local();paint()}},goto:async direction=>{if(dirty||correctionDraft||composer||pending)await operation('save');const index=A.pages().findIndex(p=>p.key===page.key),next=(index+direction+A.pages().length)%A.pages().length;await end();reopen=true;const select=document.getElementById('pageSelect');select.value=String(next);select.dispatchEvent(new Event('change'))}})}
+ function show(){if(!editing)return;openCorrection({dialog,source,page:()=>source.get(page.key),doc:()=>doc,update,locked:()=>working||!!pending,pendingOperation:()=>!!pending,busy:()=>working,retry:()=>{if(pending)return operation(pending.action)},backup,watch:fn=>{watchStatus=fn;fn(status.textContent)},draft:()=>correctionDraft,setDraft:value=>{correctionDraft=value;local()},save:()=>operation('save'),publish:async()=>{if(!confirm('このページの編集を全員に公開しますか？'))return;if(dirty)await operation('save');await operation('publish')},end,legacy:legacyShow,undo:()=>{enabled();if(undo.length){redo.push(doc);doc=undo.pop();dirty=true;local();paint()}},redo:()=>{enabled();if(redo.length){undo.push(doc);doc=redo.pop();dirty=true;local();paint()}},goto:async direction=>{if(dirty||correctionDraft||composer||pending)await operation('save');const index=A.pages().findIndex(p=>p.key===page.key),next=(index+direction+A.pages().length)%A.pages().length;await end();reopen=true;const select=document.getElementById('pageSelect');select.value=String(next);select.dispatchEvent(new Event('change'))}})}
  function legacyShow(){dialog.classList.remove('kc-correction');
   if(!editing)return;dialog.replaceChildren(make('h2',page.label+' を編集'),btn('閉じる',()=>dialog.close()),make('p','原本画像は変更せず、文字・マーカーを重ねて保存します。下書き保存後、「公開する」で全員に反映します。'));
   if(composer){dialog.append(make('p','配置・更新前の文字の入力をこの端末に保持しています。'),btn('文字の入力を続ける',()=>textForm(doc.annotations.find(a=>a.id===composer.id)||null)),btn('入力をクリア',()=>{if(confirm('配置・更新前の文字を破棄しますか？')){composer=null;local();show()}}))}
@@ -138,7 +139,7 @@ export async function initClassicEditor(){
   editing=true;oldSwitches=switches.map(n=>n.checked);
   for(const n of switches){n.checked=true;n.dispatchEvent(new Event('change'))}
   tools.hidden=false;
-  message(pending?'保存結果が未確認です。未完了の操作を再送してください':localDraft?'端末の下書きを復元しました':'編集中。原本は変更しません');
+  message(pending?'保存結果が未確認です。再送するか、編集を終了して端末に下書きを残せます。':localDraft?'端末の下書きを復元しました':'編集中。原本は変更しません');
   paint();show();
  }
  async function begin(){
