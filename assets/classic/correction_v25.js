@@ -23,9 +23,9 @@ export function openCorrection(B){
  recovery.append(retry,backup);status.after(recovery);
  function updateSaveControls(){
   save.disabled=publish.disabled=B.locked();
-  recovery.hidden=!B.pendingOperation();
-  retry.disabled=B.busy();
-  finish.disabled=B.busy();
+  const busy=B.busy();
+  recovery.hidden=busy||!B.pendingOperation();
+  finish.disabled=busy;
  }
  const extra=node('details'),summary=node('summary','表示・操作'),extraPanel=node('div');extra.className='kc-correction-extra';extraPanel.className='kc-correction-row';extra.append(summary,extraPanel);title.after(extra);extraPanel.append(selecting,previewButton,button('画面に合わせる',fit),button('−',()=>setZoom(zoom/1.2)),zoomLabel,button('＋',()=>setZoom(zoom*1.2)),pageSelect,button('保存して前へ',()=>B.goto(-1)),button('保存して次へ',()=>B.goto(1)),button('その他の文字・履歴',()=>{dispose();dialog.classList.remove('kc-correction');B.legacy()}));extraPanel.addEventListener('click',e=>{if(e.target.closest('button'))extra.open=false});extraPanel.addEventListener('change',()=>extra.open=false);const finish=button('編集を終了',async()=>{await B.end();dispose()});actions.append(save,publish,finish);
  const help=node('p');help.className='kc-correction-help';side.append(help);
