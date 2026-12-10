@@ -139,19 +139,38 @@ export async function initClassicEditor(){
  function closeRecovery(){
   restoreOwner=null;recovery.hidden=true;recovery.replaceChildren();
  }
- function editPage(auth,p,response,localDraft){
+ // Object property order can differ between the server response and the local record.
+ function draftJSON(data){
+  return JSON.stringify(data,(_,value)=>value&&typeof value==='object'&&!Array.isArray(value)
+   ?Object.fromEntries(Object.keys(value).sort().map(key=>[key,value[key]])):value);
+ }
+ function recoveryState(record,serverDraft,hasDraft){
+  if(!record)return null;
+  const baseline=draftJSON(serverDraft);
+  const differs=data=>!!data&&draftJSON(data)!==baseline;
+  const operation=record.pending;
+  const pendingSave=operation?.action==='save';
+  const savedInput=pendingSave&&differs(operation.data);
+  const changed=differs(record.data)||savedInput;
+  const hasEdits=changed||!!record.composer||!!record.correction;
+  const pendingOperation=pendingSave
+   ?(savedInput?operation:null)
+   :(operation?.action==='publish'&&!hasDraft&&!changed?null:operation);
+  if(!hasEdits&&!pendingOperation)return null;
+  return {...record,data:record.data??(savedInput?operation.data:serverDraft),pending:pendingOperation,changed,hasEdits};
+ }
+ function editPage(auth,p,response,serverDraft,localDraft){
   if(R.state().auth?.user_id!==auth.user_id||A.page()?.key!==p.key||page?.key!==p.key)return;
   closeRecovery();
-  const serverDraft=response.draft||emptyData(source.get(p.key),originals);
   if(serverDraft.fingerprint!==originalRevision(p.key))throw Error('古プリ本体が更新されています。編集を書き出して内容を確認する必要があります');
   uid=auth.user_id;version=localDraft?.version??response.version;published=response.published;hasServerDraft=!!response.draft;
   doc=localDraft?.data??serverDraft;
   pending=localDraft?.pending??null;composer=localDraft?.composer??null;
-  correctionDraft=localDraft?.correction??null;dirty=!!localDraft;
+  correctionDraft=localDraft?.correction??null;dirty=!!localDraft?.changed;
   editing=true;oldSwitches=switches.map(n=>n.checked);
   for(const n of switches){n.checked=true;n.dispatchEvent(new Event('change'))}
   tools.hidden=false;
-  message(pending?'保存結果が未確認です。再送するか、編集を終了して端末に下書きを残せます。':localDraft?'端末の下書きを復元しました':'編集中。原本は変更しません');
+  message(pending?'保存結果が未確認です。再送するか、編集を終了して操作を端末に残せます。':localDraft?'端末の下書きを復元しました':'編集中。原本は変更しません');
   paint();show();
  }
  async function begin(){
@@ -163,10 +182,12 @@ export async function initClassicEditor(){
   try{
    const [response,localDraft]=await Promise.all([api(p.key+'?edit=1'),R.read(`classic:draft:${auth.user_id}:${p.key}`)]);
    if(R.state().auth?.user_id!==auth.user_id||A.page()?.key!==p.key||page?.key!==p.key)return;
-   if(!localDraft){editPage(auth,p,response,null);return}
-   const restore=btn('復元して編集',()=>editPage(auth,p,response,localDraft));
+   const serverDraft=response.draft||emptyData(source.get(p.key),originals);
+   const recoveryDraft=recoveryState(localDraft,serverDraft,!!response.draft);
+   if(!recoveryDraft){editPage(auth,p,response,serverDraft,null);return}
+   const restore=btn(recoveryDraft.hasEdits?'復元して編集':'操作を確認',()=>editPage(auth,p,response,serverDraft,recoveryDraft));
    const close=btn('閉じる',()=>{closeRecovery();launch.focus()});
-   recovery.replaceChildren(make('p',p.label+' に端末の未保存の編集があります。'),restore,close);
+   recovery.replaceChildren(make('p',p.label+(recoveryDraft.hasEdits?' に端末の未保存の編集があります。':' に結果が未確認の公開操作があります。')),restore,close);
    restoreOwner=auth.user_id;recovery.hidden=false;restore.focus();
   }finally{starting=false;lock()}
  }
