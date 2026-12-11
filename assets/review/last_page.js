@@ -54,7 +54,7 @@ export function showLastPageOnIndex(grid) {
       }
       if (!link) {
         link = makeLink();
-        card.append(link);
+        (card.querySelector('.unitActions') || card).append(link);
       }
       setTarget(link, saved);
     }

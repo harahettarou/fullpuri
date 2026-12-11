@@ -144,7 +144,7 @@ export async function enableOffline({grid, ranges, filter, render}) {
       const saved = records.has(id);
       button.hidden = !ready;
       button.disabled = activeDownloads.has(id) || (!saved && !navigator.onLine);
-      button.textContent = saved ? 'オフライン保存済み' : 'オフラインに保存';
+      button.textContent = saved ? 'オフライン保存済み' : 'オフライン保存';
       if (saved) button.setAttribute('aria-label', 'オフライン保存済み。押すと保存を解除できます');
       else button.removeAttribute('aria-label');
     }
