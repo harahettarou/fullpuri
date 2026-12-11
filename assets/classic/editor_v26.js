@@ -63,7 +63,8 @@ export async function initClassicEditor(){
  function btn(text,fn){const b=make('button',text);b.type='button';b.onclick=safe(fn);return b}
  const reconcile=btn('競合・保存内容を確認',()=>{dialog.replaceChildren(make('h2','未完了の保存を確認'),make('p','まず再送を試してください。別端末との競合が続く場合は、編集を書き出したうえで最新の内容を確認できます。'),btn('編集を書き出す',backup),btn('入力を残して最新版に合わせる',async()=>{if(!confirm('サーバーの最新内容を取得し、この端末の入力を次の保存に使いますか？次に保存するとサーバーの下書きを置き換えます。'))return;const r=await api(page.key+'?edit=1');version=r.version;published=r.published;pending=null;dirty=true;await local();paint();show()}),btn('端末の変更を破棄して最新を読む',async()=>{if(!confirm('端末の未保存入力と未完了操作を破棄しますか？必要なら先に書き出してください。'))return;const r=await api(page.key+'?edit=1');doc=r.draft||emptyData(source.get(page.key),[...source.values()]);version=r.version;published=r.published;pending=null;composer=null;dirty=false;await local();paint();show()}),btn('閉じる',()=>dialog.close()));if(!dialog.open)dialog.showModal()}),backupButton=btn('編集を書き出す',backup);
  const openButton=btn('編集メニュー',()=>show()),testButton=btn('表示を試す',()=>{preview=!preview;testButton.textContent=preview?'編集表示に戻す':'表示を試す';paint()}),saveButton=btn('下書きを保存',()=>operation('save')),pubButton=btn('公開する',publishDraft),retry=btn('未完了の操作を再送',()=>{if(pending)return operation(pending.action)}),cancelDraw=btn('配置を中止',()=>stopDraw()),closeButton=btn('編集を終了',()=>end());
- for(const b of [openButton,closeButton,retry,reconcile])b.classList.add('kc-main-action');retry.hidden=true;cancelDraw.hidden=true;tools.append(openButton,testButton,saveButton,pubButton,retry,reconcile,backupButton,cancelDraw,closeButton,status);
+ for(const b of [openButton,closeButton,retry,reconcile])b.classList.add('kc-main-action');retry.hidden=true;cancelDraw.hidden=true;const canonicalLink=make('a','正規のNo.ページを開く');canonicalLink.hidden=true;
+ tools.append(openButton,testButton,saveButton,pubButton,retry,reconcile,backupButton,cancelDraw,closeButton,canonicalLink,status);
  function lock(){for(const b of [openButton,testButton,saveButton,pubButton,closeButton])b.hidden=!editing;for(const b of [openButton,testButton,saveButton,pubButton])b.disabled=working||!!pending;retry.hidden=!editing||!pending||working;reconcile.hidden=!editing||!pending||working;backupButton.hidden=!editing;launch.disabled=starting;launch.hidden=!navigator.onLine||!compatible||!page||R.state().sessionExpired||!R.state().account.shared_notes_admin||editing;watchStatus(status.textContent)}
  function stopDraw(){drawLayer?.remove();drawLayer=null;cancelDraw.hidden=true}
  function notify(){stage.classList.toggle('kc-editing',editing);const result=classicTargets(page,editing?doc:published,source);window.KopuriClassicTargets=window.KopuriClassicTargets||{};window.KopuriClassicSuppressed=window.KopuriClassicSuppressed||{};window.KopuriClassicSuppressed[page.key]=result.suppressed;window.KopuriClassicTargets[page.key]=result.targets;document.dispatchEvent(new Event('kopuri:classic-edits'))}
@@ -192,10 +193,50 @@ export async function initClassicEditor(){
   }finally{starting=false;lock()}
  }
  async function end(){if(working)throw Error('保存が終わるまでお待ちください');await local();stopDraw();dialog.close();editing=false;preview=false;composer=null;correctionDraft=null;if(oldSwitches){switches.forEach((n,i)=>{n.checked=oldSwitches[i];n.dispatchEvent(new Event('change'))});oldSwitches=null}doc=null;pending=null;dirty=false;undo=[];redo=[];tools.hidden=true;paint()}
- async function load(){const p=A.page();if(!p)return;if(page?.key===p.key)return;closeRecovery();ready=false;const token=++loaded;if(editing)await end();if(token!==loaded)return;if(A.page()?.key!==p.key){ready=!!page;return}page=p;lock();published=documents.get(p.key)||null;paint();try{const index=await canonicalPageIndex(p,R.rootURL);if(token!==loaded)return;compatible=index[p.key]?.fingerprint===originalRevision(p.key);if(!compatible){const canonical=make('a','正規のNo.ページを開く');const url=new URL(index[p.key].href,R.rootURL);url.searchParams.set('page',p.key);canonical.href=url.href;tools.replaceChildren(canonical,status);tools.hidden=false;message('この複製ページは原本情報が異なるため、正規ページで編集してください');lock();return}const fresh=await unitDocuments();if(token!==loaded||page.key!==p.key)return;documents=fresh;published=documents.get(p.key)||null;if(published&&published.fingerprint!==originalRevision(p.key)){published=null;message('古プリ本体の更新により公開編集を一時停止しています。管理者が確認してください');return}ready=true;paint();if(reopen){reopen=false;await begin()}await openFromLink()}catch(e){if(token!==loaded)return;message('公開編集の取得に失敗：'+e.message+'（再読み込みで再試行）');tools.hidden=false}}
+ async function verifyPage(p){
+  const index=await canonicalPageIndex(p,R.rootURL);
+  if(page?.key!==p.key||A.page()?.key!==p.key)return false;
+  compatible=index[p.key]?.fingerprint===originalRevision(p.key);
+  ready=compatible;
+  if(!compatible){
+   const url=new URL(index[p.key].href,R.rootURL);
+   url.searchParams.set('page',p.key);
+   canonicalLink.href=url.href;canonicalLink.hidden=false;tools.hidden=false;
+   message('この複製ページは原本情報が異なるため、正規ページで編集してください');
+  }
+  lock();
+  return compatible;
+ }
+ async function load(){
+  const p=A.page();
+  if(!p||page?.key===p.key)return;
+  closeRecovery();ready=false;
+  const token=++loaded;
+  if(editing)await end();
+  if(token!==loaded||A.page()?.key!==p.key)return;
+  page=p;compatible=true;canonicalLink.hidden=true;lock();
+  published=documents.get(p.key)||null;paint();
+  try{
+   if(await verifyPage(p)){
+    if(reopen){reopen=false;await begin()}
+    await openFromLink();
+   }
+  }catch(e){
+   if(token===loaded&&!editing){message('編集ページを確認できませんでした：'+e.message);tools.hidden=false}
+  }
+  const previousPublished=published;
+  try{
+   const fresh=await unitDocuments();
+   if(token!==loaded||editing||starting||published!==previousPublished)return;
+   documents=fresh;published=documents.get(p.key)||null;paint();
+  }catch(e){console.error('公開編集の取得に失敗しました',e)}
+ }
  const openEditorButton=safe(async()=>{
-  if(!ready){if(tools.hidden)message('編集データを読み込んでいます');tools.hidden=false;return}
-  try{await begin()}catch(error){tools.hidden=false;throw error}
+  if(!page||starting||editing)return;
+  try{
+   if(!ready&&!await verifyPage(page))return;
+   await begin();
+  }catch(error){tools.hidden=false;throw error}
  });
  let paintScheduled=false;
  function schedulePaint(){

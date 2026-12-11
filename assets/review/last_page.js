@@ -11,11 +11,12 @@ function pageURL(value, key) {
   return url;
 }
 
-function readPage() {
+function readPage(pathname) {
   try {
-    const current = localStorage.getItem(storageKey);
-    if (!current) return null;
-    const saved = new URL(current, root);
+    const value = localStorage.getItem(storageKey + pathname) || localStorage.getItem(storageKey);
+    if (!value) return null;
+    const saved = new URL(value, root);
+    if (saved.pathname !== pathname) return null;
     return pageURL(saved, saved.searchParams.get('page'));
   } catch {
     return null;
@@ -39,22 +40,30 @@ function setTarget(link, target) {
   }
 }
 
-export function showLastPageOnIndex(header) {
-  if (!header) return;
-  const row = document.createElement('div');
-  row.className = 'lastPageRow';
-  const link = makeLink();
-  row.append(link);
-  header.after(row);
-  const refresh = () => {
-    const saved = readPage();
-    setTarget(link, saved);
-    row.hidden = !saved;
-  };
+export function showLastPageOnIndex(grid) {
+  if (!grid) return;
+  function refresh() {
+    for (const card of grid.querySelectorAll('.unitCard')) {
+      const unit = card.querySelector('.card');
+      if (!unit) continue;
+      const saved = readPage(new URL(unit.href).pathname);
+      let link = card.querySelector('.lastPageLink');
+      if (!saved) {
+        link?.remove();
+        continue;
+      }
+      if (!link) {
+        link = makeLink();
+        card.append(link);
+      }
+      setTarget(link, saved);
+    }
+  }
   refresh();
+  grid.addEventListener('fullprism:rendered', refresh);
   addEventListener('pageshow', refresh);
   addEventListener('storage', event => {
-    if (event.key === storageKey || event.key === null) refresh();
+    if (event.key === null || event.key.startsWith(storageKey)) refresh();
   });
 }
 
@@ -67,11 +76,11 @@ export function trackLastPage(container, getPage) {
   function record() {
     const next = pageURL(location.href, getPage()?.key);
     if (!next || next.href === current) return;
-    const saved = readPage();
+    const saved = readPage(next.pathname);
     if (saved?.href !== next.href) setTarget(link, saved);
     current = next.href;
     try {
-      localStorage.setItem(storageKey, current);
+      localStorage.setItem(storageKey + next.pathname, current);
     } catch {
       // Browsing still works if the browser disables local storage.
     }
