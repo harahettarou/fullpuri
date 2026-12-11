@@ -50,7 +50,7 @@ export async function initClassicEditor(){
  function unitDocuments(){
   if(!unitRequest||Date.now()>=unitExpires){
    unitExpires=Infinity;
-   unitRequest=api('_unit?pages='+[...source.keys()].join(',')).then(response=>{
+   unitRequest=R.api('/classic-edits/_unit?pages='+[...source.keys()].join(','),{},null).then(response=>{
     unitExpires=Date.now()+60000;
     return new Map(response.pages.filter(n=>source.has(n.page_key)&&n.data.fingerprint===originalRevision(n.page_key)).map(n=>[n.page_key,n.data]));
    }).catch(error=>{unitRequest=null;throw error});
@@ -64,7 +64,7 @@ export async function initClassicEditor(){
  const reconcile=btn('競合・保存内容を確認',()=>{dialog.replaceChildren(make('h2','未完了の保存を確認'),make('p','まず再送を試してください。別端末との競合が続く場合は、編集を書き出したうえで最新の内容を確認できます。'),btn('編集を書き出す',backup),btn('入力を残して最新版に合わせる',async()=>{if(!confirm('サーバーの最新内容を取得し、この端末の入力を次の保存に使いますか？次に保存するとサーバーの下書きを置き換えます。'))return;const r=await api(page.key+'?edit=1');version=r.version;published=r.published;pending=null;dirty=true;await local();paint();show()}),btn('端末の変更を破棄して最新を読む',async()=>{if(!confirm('端末の未保存入力と未完了操作を破棄しますか？必要なら先に書き出してください。'))return;const r=await api(page.key+'?edit=1');doc=r.draft||emptyData(source.get(page.key),[...source.values()]);version=r.version;published=r.published;pending=null;composer=null;dirty=false;await local();paint();show()}),btn('閉じる',()=>dialog.close()));if(!dialog.open)dialog.showModal()}),backupButton=btn('編集を書き出す',backup);
  const openButton=btn('編集メニュー',()=>show()),testButton=btn('表示を試す',()=>{preview=!preview;testButton.textContent=preview?'編集表示に戻す':'表示を試す';paint()}),saveButton=btn('下書きを保存',()=>operation('save')),pubButton=btn('公開する',publishDraft),retry=btn('未完了の操作を再送',()=>{if(pending)return operation(pending.action)}),cancelDraw=btn('配置を中止',()=>stopDraw()),closeButton=btn('編集を終了',()=>end());
  for(const b of [openButton,closeButton,retry,reconcile])b.classList.add('kc-main-action');retry.hidden=true;cancelDraw.hidden=true;tools.append(openButton,testButton,saveButton,pubButton,retry,reconcile,backupButton,cancelDraw,closeButton,status);
- function lock(){for(const b of [openButton,testButton,saveButton,pubButton,closeButton])b.hidden=!editing;for(const b of [openButton,testButton,saveButton,pubButton])b.disabled=working||!!pending;retry.hidden=!editing||!pending||working;reconcile.hidden=!editing||!pending||working;backupButton.hidden=!editing;launch.disabled=starting;launch.hidden=!compatible||!page||R.state().sessionExpired||!R.state().account.shared_notes_admin||editing;watchStatus(status.textContent)}
+ function lock(){for(const b of [openButton,testButton,saveButton,pubButton,closeButton])b.hidden=!editing;for(const b of [openButton,testButton,saveButton,pubButton])b.disabled=working||!!pending;retry.hidden=!editing||!pending||working;reconcile.hidden=!editing||!pending||working;backupButton.hidden=!editing;launch.disabled=starting;launch.hidden=!navigator.onLine||!compatible||!page||R.state().sessionExpired||!R.state().account.shared_notes_admin||editing;watchStatus(status.textContent)}
  function stopDraw(){drawLayer?.remove();drawLayer=null;cancelDraw.hidden=true}
  function notify(){stage.classList.toggle('kc-editing',editing);const result=classicTargets(page,editing?doc:published,source);window.KopuriClassicTargets=window.KopuriClassicTargets||{};window.KopuriClassicSuppressed=window.KopuriClassicSuppressed||{};window.KopuriClassicSuppressed[page.key]=result.suppressed;window.KopuriClassicTargets[page.key]=result.targets;document.dispatchEvent(new Event('kopuri:classic-edits'))}
  function editedNumber(n){const original=nativeItems(source.get(page.key),[...source.values()]).find(o=>o.ref===n.ref);return !original||n.text!==original.text||n.font_size!==original.font_size||n.rect.some((v,i)=>Math.abs(v-original.rect[i])>.000001)}
@@ -204,5 +204,6 @@ export async function initClassicEditor(){
   requestAnimationFrame(()=>{paintScheduled=false;if(page)paint()});
  }
  launch.onclick=openEditorButton;document.addEventListener('kopuri:page',()=>safe(load)());for(const name of ['change','click'])document.addEventListener(name,e=>{if(['orangeToggle','greenToggle','yellowToggle','allMode','rangeMode','addRange','clearRanges'].includes(e.target.id)||e.target.closest?.('#ranges'))schedulePaint()});document.getElementById('drawCanvas')?.addEventListener('pointerup',schedulePaint);document.getElementById('baseImg')?.addEventListener('load',schedulePaint);
+ addEventListener('online',lock);addEventListener('offline',lock);
  R.subscribe(()=>{const who=R.state().auth?.user_id;if(restoreOwner&&restoreOwner!==who)closeRecovery();if(editing&&who!==uid){stopDraw();dialog.close();editing=false;doc=null;pending=null;dirty=false;tools.hidden=true;paint()}lock();openFromLink()});window.addEventListener('beforeunload',e=>{if(editing&&(dirty||pending||working||composer||correctionDraft)){e.preventDefault();e.returnValue=''}});await load();lock();
 }
