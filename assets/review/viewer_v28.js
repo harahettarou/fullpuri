@@ -1,3 +1,4 @@
+import {trackLastPage} from './last_page.js';
 import {memoSummary} from './memo_summary_v28.js';
 import {observeLayout,targetCache} from './layout_v26.js';
 import {initClassicEditor} from '../classic/editor_v26.js?v=offline-units';
@@ -9,6 +10,7 @@ import {openEditor} from './note_editor_v14.js';
 import {openWordActions} from './word_actions_v1.js';
 import * as C from './ocr_corrections_v1.js';
 const adapter=window.KopuriReviewAdapter,stage=document.getElementById('stage');
+if(adapter) trackLastPage(document.querySelector('.contextTop .contextSpacer'),()=>adapter.page());
 const colors={red:'赤',green:'緑',orange:'オレンジ',black:'黒'};
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n};
 const safe=fn=>async()=>{try{await fn()}catch(e){message(e.message)}};
